@@ -1,0 +1,6 @@
+{
+  "name": "Campus Lost & Found System",
+  "description": "A full-stack college Campus Lost & Found platform for students, staff, and administrators to report, search, claim, and return lost and found items.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,154 @@
+// Campus Lost & Found System — Prisma Database Schema
+// Configured for SQLite in local development, structured for seamless
+// migration to PostgreSQL in production (change provider to "postgresql"
+// and update DATABASE_URL).
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = "file:./dev.db"
+}
+
+model User {
+  id           String   @id @default(cuid())
+  name         String
+  email        String   @unique
+  passwordHash String
+  collegeId    String   @unique
+  role         String   @default("STUDENT") // STUDENT | STAFF | ADMIN
+  department   String   @default("General Studies")
+  phone        String?
+  profileImage String?
+  isSuspended  Boolean  @default(false)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  items            Item[]         @relation("ReportedItems")
+  claims           Claim[]        @relation("UserClaims")
+  reviewedClaims   Claim[]        @relation("ReviewedClaims")
+  notifications    Notification[]
+  sessions         Session[]
+  sentMessages     Message[]      @relation("SentMessages")
+  receivedMessages Message[]      @relation("ReceivedMessages")
+  activityLogs     ActivityLog[]
+
+  @@index([role])
+  @@index([isSuspended])
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  tokenHash String   @unique
+  userId    String
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model Item {
+  id             String   @id @default(cuid())
+  itemCode       String   @unique
+  title          String
+  description    String
+  category       String
+  color          String
+  brand          String   @default("")
+  location       String
+  date           DateTime
+  status         String   @default("ACTIVE") // ACTIVE | CLAIMED | RETURNED | CLOSED | REJECTED
+  type           String   // LOST | FOUND
+  imageUrl       String?
+  additionalInfo String   @default("")
+  reportedById   String
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  reportedBy User      @relation("ReportedItems", fields: [reportedById], references: [id], onDelete: Cascade)
+  claims     Claim[]
+  messages   Message[]
+
+  @@index([type, status])
+  @@index([category])
+  @@index([location])
+  @@index([date])
+  @@index([reportedById])
+  @@index([createdAt])
+}
+
+model Claim {
+  id              String   @id @default(cuid())
+  itemId          String
+  claimantId      String
+  reason          String
+  identifyingInfo String
+  proof           String   @default("")
+  status          String   @default("PENDING") // PENDING | APPROVED | REJECTED | COMPLETED
+  reviewNote      String?
+  reviewedById    String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  item       Item  @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  claimant   User  @relation("UserClaims", fields: [claimantId], references: [id], onDelete: Cascade)
+  reviewedBy User? @relation("ReviewedClaims", fields: [reviewedById], references: [id], onDelete: SetNull)
+
+  @@unique([itemId, claimantId])
+  @@index([status])
+  @@index([claimantId])
+  @@index([itemId])
+}
+
+model Message {
+  id          String   @id @default(cuid())
+  itemId      String
+  senderId    String
+  recipientId String
+  body        String
+  read        Boolean  @default(false)
+  createdAt   DateTime @default(now())
+
+  item      Item @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  sender    User @relation("SentMessages", fields: [senderId], references: [id], onDelete: Cascade)
+  recipient User @relation("ReceivedMessages", fields: [recipientId], references: [id], onDelete: Cascade)
+
+  @@index([itemId])
+  @@index([senderId])
+  @@index([recipientId, read])
+}
+
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  title     String
+  message   String
+  link      String?
+  read      Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, read])
+  @@index([createdAt])
+}
+
+model ActivityLog {
+  id         String   @id @default(cuid())
+  actorId    String?
+  action     String
+  targetType String
+  targetId   String
+  details    String
+  createdAt  DateTime @default(now())
+
+  actor User? @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt])
+  @@index([targetType])
+}
