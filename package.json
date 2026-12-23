@@ -6,33 +6,26 @@
   "scripts": {
     "dev": "APP_MODE=dev tsx server.ts",
     "start": "node server.ts",
-    "build": "prisma generate && vite build",
+    "build": "vite build",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "db:generate": "prisma generate",
-    "db:migrate": "prisma migrate dev",
-    "db:push": "prisma db push",
-    "db:seed": "node prisma/seed.ts",
-    "db:studio": "prisma studio"
-  },
-  "prisma": {
-    "seed": "tsx prisma/seed.ts"
+    "db:seed": "node prisma/seed.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
-    "@prisma/client": "^6.16.0",
     "@tailwindcss/vite": "^4.3.3",
     "@types/cookie-parser": "^1.4.10",
     "@types/multer": "^2.3.0",
     "@vitejs/plugin-react": "^6.1.1",
     "cookie-parser": "^1.4.7",
+    "dexie": "^4.4.7",
     "dotenv": "^17.2.3",
     "express": "^4.21.2",
+    "firebase": "^13.5.1",
     "lucide-react": "^0.546.0",
     "motion": "^12.23.24",
     "multer": "^2.5.0",
-    "prisma": "^6.16.0",
     "react": "^19.0.1",
     "react-dom": "^19.0.1",
     "react-router-dom": "^7.18.7",

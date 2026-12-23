@@ -1,192 +1,179 @@
-import React, { useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { Loader2 } from 'lucide-react';
-import { useAuth } from '../context/AuthContext';
+import { useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { ArrowLeft, CheckCircle2, ShieldCheck, Sparkles } from 'lucide-react';
+import { useApp } from '../context/AppContext';
 import { useToast } from '../context/ToastContext';
-import { ApiError } from '../lib/api';
-import { loginSchema } from '../lib/validation';
-
-const DEMO_ACCOUNTS = [
-  {
-    role: 'Student',
-    name: 'Aarav Sharma (CS2024-108)',
-    email: 'student@campus.com',
-    pass: 'Student@123',
-  },
-  {
-    role: 'Staff',
-    name: 'Priya Nair (Library Desk)',
-    email: 'staff@campus.com',
-    pass: 'Staff@123',
-  },
-  {
-    role: 'Admin',
-    name: 'Dr. Arvind Mehta (Campus Admin)',
-    email: 'admin@campus.com',
-    pass: 'Admin@123',
-  },
-];
+import { APP_NAME, APP_TAGLINE, CAMPUS_NAME, HERO_ILLUSTRATION } from '../lib/constants';
+import { GoogleSignInButton } from '../components/GoogleSignInButton';
 
 export function LoginPage() {
-  const { login } = useAuth();
+  const { googleProfile, authLoading, signInWithGoogle, signOutGoogle } = useApp();
   const { notify } = useToast();
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
-  const nextPath = searchParams.get('next');
+  const [errorMsg, setErrorMsg] = useState('');
+  const [errorCode, setErrorCode] = useState('');
+  const inIframe = typeof window !== 'undefined' && window.self !== window.top;
 
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError(null);
-
-    const parsed = loginSchema.safeParse({ email, password });
-    if (!parsed.success) {
-      setError(parsed.error.issues[0]?.message || 'Enter your email and password.');
-      return;
-    }
-
-    setSubmitting(true);
-    try {
-      const signedInUser = await login(parsed.data.email, parsed.data.password);
-      notify(`Welcome back, ${signedInUser.name}.`, 'success');
-      if (nextPath && nextPath.startsWith('/')) {
-        navigate(nextPath, { replace: true });
-      } else {
-        navigate(signedInUser.role === 'ADMIN' ? '/admin' : '/dashboard', {
-          replace: true,
-        });
-      }
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Unable to sign in.');
-    } finally {
-      setSubmitting(false);
+  const handleGoogleSignIn = async () => {
+    setErrorMsg('');
+    setErrorCode('');
+    const result = await signInWithGoogle();
+    if (result.ok) {
+      notify('Signed in with Google successfully!', 'success');
+      navigate('/');
+    } else if (result.error) {
+      setErrorMsg(result.error);
+      setErrorCode(result.code || '');
     }
   };
 
+  const handleSignOut = async () => {
+    await signOutGoogle();
+    notify('Signed out of Google account.', 'info');
+  };
+
   return (
-    <main className="mx-auto max-w-5xl px-4 py-12 sm:px-6 lg:px-8">
-      <div className="grid gap-8 lg:grid-cols-12 items-start">
-        {/* Login Form */}
-        <section className="rounded-xl border border-slate-200 bg-white p-6 sm:p-8 lg:col-span-7">
-          <h1 className="font-display text-2xl font-bold tracking-tight text-slate-900">
-            Sign in to Campus Lost &amp; Found
-          </h1>
-          <p className="mt-1.5 text-sm text-slate-600">
-            Access your lost and found reports, submit claims, and track verification updates.
-          </p>
-
-          {error && (
-            <div
-              role="alert"
-              className="mt-5 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800"
-            >
-              {error}
+    <div className="mx-auto max-w-5xl px-4 py-10 sm:px-6 lg:px-8">
+      <div className="grid overflow-hidden rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm lg:grid-cols-12">
+        {/* Left: Google Sign-In Panel */}
+        <div className="flex flex-col justify-center p-8 sm:p-12 lg:col-span-6">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-[#4F46E5] to-[#7C3AED] text-white shadow-sm">
+              <Sparkles className="h-5 w-5" aria-hidden="true" />
             </div>
-          )}
-
-          <form onSubmit={handleSubmit} noValidate className="mt-6 space-y-5">
             <div>
-              <label htmlFor="login-email" className="block text-sm font-medium text-slate-900">
-                Campus Email
-              </label>
-              <input
-                id="login-email"
-                type="email"
-                autoComplete="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="you@campus.com"
-                className="mt-1.5 block w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-800 focus:outline-none focus:ring-2 focus:ring-blue-800/15"
-                required
-              />
+              <p className="text-base font-bold tracking-tight text-[#0F172A] dark:text-white leading-none">
+                {APP_NAME}
+              </p>
+              <p className="mt-1 text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                {CAMPUS_NAME}
+              </p>
             </div>
-
-            <div>
-              <label htmlFor="login-password" className="block text-sm font-medium text-slate-900">
-                Password
-              </label>
-              <input
-                id="login-password"
-                type="password"
-                autoComplete="current-password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="Enter your password"
-                className="mt-1.5 block w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-800 focus:outline-none focus:ring-2 focus:ring-blue-800/15"
-                required
-              />
-            </div>
-
-            <button
-              type="submit"
-              disabled={submitting}
-              className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-blue-800 px-5 py-2.5 text-sm font-semibold text-white hover:bg-blue-900 disabled:opacity-60 transition-colors cursor-pointer"
-            >
-              {submitting && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
-              <span>Sign In</span>
-            </button>
-          </form>
-
-          <p className="mt-6 border-t border-slate-200 pt-5 text-sm text-slate-600">
-            New to campus?{' '}
-            <Link to="/register" className="font-semibold text-blue-800 hover:underline">
-              Create a Student or Staff account
-            </Link>
-          </p>
-        </section>
-
-        {/* Demo Accounts Panel */}
-        <aside className="rounded-xl border border-slate-200 bg-slate-50 p-6 lg:col-span-5">
-          <h2 className="font-display text-lg font-bold text-slate-900">
-            Demo Accounts
-          </h2>
-          <p className="mt-1 text-xs leading-relaxed text-slate-600">
-            Seeded demonstration credentials for project evaluation only. Click any account to populate the login form.
-          </p>
-
-          <div className="mt-4 space-y-3">
-            {DEMO_ACCOUNTS.map((acct) => (
-              <div
-                key={acct.email}
-                className="rounded-lg border border-slate-200 bg-white p-3.5"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <div>
-                    <p className="text-xs font-semibold text-blue-800">{acct.role}</p>
-                    <p className="text-sm font-medium text-slate-900">{acct.name}</p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setEmail(acct.email);
-                      setPassword(acct.pass);
-                      setError(null);
-                    }}
-                    className="rounded-md border border-slate-300 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-100 cursor-pointer whitespace-nowrap"
-                  >
-                    Use {acct.role}
-                  </button>
-                </div>
-                <div className="mt-2 border-t border-slate-100 pt-2 font-mono text-xs text-slate-600">
-                  <p>Email: {acct.email}</p>
-                  <p>Password: {acct.pass}</p>
-                </div>
-              </div>
-            ))}
           </div>
 
-          <p className="mt-4 text-xs text-slate-500">
-            Need a step-by-step evaluation script?{' '}
-            <Link to="/demo-guide" className="font-semibold text-blue-800 hover:underline">
-              Open Demo Guide →
-            </Link>
-          </p>
-        </aside>
+          {googleProfile ? (
+            <div className="mt-8 space-y-5">
+              <div className="flex items-center gap-3 rounded-2xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/60 dark:bg-emerald-950/25 p-4">
+                {googleProfile.photoUrl ? (
+                  <img
+                    src={googleProfile.photoUrl}
+                    alt={googleProfile.name}
+                    referrerPolicy="no-referrer"
+                    className="h-12 w-12 rounded-full object-cover ring-2 ring-white dark:ring-slate-800"
+                  />
+                ) : (
+                  <span className="flex h-12 w-12 items-center justify-center rounded-full bg-[#4F46E5] text-sm font-bold text-white">
+                    {googleProfile.initials}
+                  </span>
+                )}
+                <div className="min-w-0 flex-1">
+                  <p className="flex items-center gap-1.5 text-sm font-bold text-[#0F172A] dark:text-white truncate">
+                    {googleProfile.name}
+                    <CheckCircle2 className="h-4 w-4 shrink-0 text-[#10B981]" />
+                  </p>
+                  <p className="text-xs text-slate-600 dark:text-slate-400 truncate">
+                    {googleProfile.email}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap gap-3">
+                <Link
+                  to="/"
+                  className="inline-flex flex-1 items-center justify-center rounded-xl bg-[#4F46E5] px-5 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700"
+                >
+                  Go to Dashboard
+                </Link>
+                <button
+                  type="button"
+                  disabled={authLoading}
+                  onClick={handleSignOut}
+                  className="rounded-xl border border-slate-200 dark:border-slate-700 px-5 py-2.5 text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-60"
+                >
+                  Sign Out
+                </button>
+              </div>
+            </div>
+          ) : (
+            <>
+              <h1 className="mt-7 text-2xl sm:text-3xl font-extrabold tracking-tight text-[#0F172A] dark:text-white">
+                Sign in with Google
+              </h1>
+              <p className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-slate-400">
+                Use your Google account to tag your lost and found reports, submit ownership claims, and track recoveries under your verified identity.
+              </p>
+
+              <div className="mt-7 space-y-3">
+                <GoogleSignInButton
+                  onClick={handleGoogleSignIn}
+                  loading={authLoading}
+                  className="w-full"
+                />
+
+                {errorMsg && (
+                  <div
+                    role="alert"
+                    className="rounded-xl border border-rose-200 dark:border-rose-900/60 bg-rose-50 dark:bg-rose-950/30 px-3.5 py-3 text-xs text-rose-700 dark:text-rose-300 space-y-2"
+                  >
+                    <p className="font-medium leading-relaxed">{errorMsg}</p>
+                    {inIframe && (errorCode === 'auth/popup-closed-by-user' || errorCode === 'auth/popup-blocked') && (
+                      <a
+                        href={window.location.href}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center font-semibold text-[#4F46E5] dark:text-indigo-300 underline underline-offset-2"
+                      >
+                        Open CampusFind AI in a new tab to sign in
+                      </a>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              <div className="mt-6 flex items-start gap-2.5 rounded-xl bg-[#EDE9FE]/55 dark:bg-indigo-950/40 p-3.5 text-xs text-slate-700 dark:text-slate-300">
+                <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-[#4F46E5] dark:text-indigo-400" />
+                <span>
+                  Secured via Firebase Google Authentication. Your email is stored privately and never exposed to other users.
+                </span>
+              </div>
+
+              <div className="mt-6 pt-5 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-3">
+                <Link
+                  to="/"
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 dark:text-slate-400 hover:text-[#4F46E5] dark:hover:text-indigo-400"
+                >
+                  <ArrowLeft className="h-3.5 w-3.5" />
+                  Continue in Demo Mode
+                </Link>
+              </div>
+            </>
+          )}
+        </div>
+
+        {/* Right: CampusFind Visual Panel */}
+        <div className="hidden lg:flex lg:col-span-6 flex-col justify-between bg-gradient-to-br from-[#EDE9FE]/80 via-indigo-50/70 to-white dark:from-indigo-950/70 dark:via-slate-900 dark:to-slate-900 p-10">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-wider text-[#4F46E5] dark:text-indigo-300">
+              {CAMPUS_NAME}
+            </p>
+            <h2 className="mt-2 text-2xl font-bold leading-snug text-[#0F172A] dark:text-white">
+              {APP_TAGLINE}
+            </h2>
+            <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
+              Natural language search in English or Hinglish, similarity scoring across six attributes, and private ownership verification.
+            </p>
+          </div>
+
+          <div className="mt-8 overflow-hidden rounded-2xl border border-indigo-100 dark:border-indigo-900/60 bg-white dark:bg-slate-950 shadow-md aspect-[16/10]">
+            <img
+              src={HERO_ILLUSTRATION}
+              alt="Floating campus belongings"
+              referrerPolicy="no-referrer"
+              className="h-full w-full object-cover"
+            />
+          </div>
+        </div>
       </div>
-    </main>
+    </div>
   );
 }

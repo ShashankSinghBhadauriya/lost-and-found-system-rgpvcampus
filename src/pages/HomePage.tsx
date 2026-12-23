@@ -1,390 +1,435 @@
-import React, { useEffect, useState } from 'react';
+import { useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ArrowRight, Search, ShieldCheck } from 'lucide-react';
-import { apiFetch } from '../lib/api';
-import { HERO_CAMPUS_IMAGE } from '../lib/constants';
-import type { ItemRecord } from '../lib/types';
+import { motion } from 'motion/react';
+import {
+  ArrowRight,
+  Backpack,
+  BookOpen,
+  Camera,
+  CheckCircle2,
+  Droplets,
+  GitCompareArrows,
+  KeyRound,
+  Loader2,
+  Package,
+  Search,
+  Shirt,
+  Smartphone,
+  Sparkles,
+  Wallet,
+  Watch,
+} from 'lucide-react';
+import { useApp } from '../context/AppContext';
+import { useToast } from '../context/ToastContext';
+import { analyzeImageApi } from '../lib/aiClient';
+import { compressImageFile } from '../lib/imageUtils';
+import {
+  APP_TAGLINE,
+  CAMPUS_NAME,
+  HERO_ILLUSTRATION,
+  ITEM_CATEGORIES,
+} from '../lib/constants';
 import { ItemCard } from '../components/ItemCard';
-import { useAuth } from '../context/AuthContext';
+import { ItemMedia } from '../components/ItemMedia';
+import { ItemDetailModal } from '../components/ItemDetailModal';
+import { ClaimModal } from '../components/ClaimModal';
+import type { ItemReport } from '../lib/types';
 
-interface HomeStatsResponse {
-  stats: {
-    totalReports: number;
-    itemsFound: number;
-    itemsReturned: number;
-    activeClaims: number;
-  };
-  recentItems: ItemRecord[];
-}
+const CATEGORY_SHORTCUTS = [
+  { name: 'Electronics', icon: Smartphone },
+  { name: 'Bags', icon: Backpack },
+  { name: 'Wallets & IDs', icon: Wallet },
+  { name: 'Keys', icon: KeyRound },
+  { name: 'Bottles', icon: Droplets },
+  { name: 'Books & Stationery', icon: BookOpen },
+  { name: 'Clothing & Footwear', icon: Shirt },
+  { name: 'Accessories', icon: Watch },
+] as const;
 
 export function HomePage() {
-  const { user } = useAuth();
+  const { items, matches, getItemById, aiStatus } = useApp();
+  const { notify } = useToast();
   const navigate = useNavigate();
-  const [searchQuery, setSearchQuery] = useState('');
-  const [searchScope, setSearchScope] = useState<'found' | 'lost'>('found');
-  const [data, setData] = useState<HomeStatsResponse | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    let active = true;
-    apiFetch<HomeStatsResponse>('/api/items/stats')
-      .then((res) => {
-        if (active) setData(res);
-      })
-      .catch(() => {
-        if (active) setError('Could not load live campus statistics.');
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
+  const [query, setQuery] = useState('');
+  const [analyzingPhoto, setAnalyzingPhoto] = useState(false);
+  const [selectedItem, setSelectedItem] = useState<ItemReport | null>(null);
+  const [claimTarget, setClaimTarget] = useState<ItemReport | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const handleSearch = (e: React.FormEvent) => {
+  const stats = useMemo(() => {
+    const activeLost = items.filter((i) => i.type === 'LOST' && i.status !== 'RECOVERED').length;
+    const activeFound = items.filter((i) => i.type === 'FOUND' && i.status !== 'RECOVERED').length;
+    const recovered = items.filter((i) => i.status === 'RECOVERED').length;
+    const aiMatchesCount = matches.filter((m) => !m.dismissed && m.similarityScore >= 50).length;
+    return { activeLost, activeFound, recovered, aiMatchesCount };
+  }, [items, matches]);
+
+  const categoryCounts = useMemo(() => {
+    const map: Record<string, number> = {};
+    for (const cat of ITEM_CATEGORIES) map[cat] = 0;
+    for (const item of items) {
+      map[item.category] = (map[item.category] || 0) + 1;
+    }
+    return map;
+  }, [items]);
+
+  const topMatches = useMemo(
+    () =>
+      matches
+        .filter((m) => !m.dismissed && m.similarityScore >= 60)
+        .slice(0, 3)
+        .map((m) => ({
+          match: m,
+          lost: getItemById(m.lostItemId),
+          found: getItemById(m.foundItemId),
+        }))
+        .filter((entry): entry is { match: typeof entry.match; lost: ItemReport; found: ItemReport } =>
+          Boolean(entry.lost && entry.found)
+        ),
+    [matches, getItemById]
+  );
+
+  const recentItems = useMemo(() => items.slice(0, 8), [items]);
+
+  const handleSearchSubmit = (e: FormEvent) => {
     e.preventDefault();
-    const q = searchQuery.trim();
-    navigate(`/${searchScope}${q ? `?q=${encodeURIComponent(q)}` : ''}`);
+    const cleaned = query.trim();
+    if (!cleaned) {
+      navigate('/explore');
+      return;
+    }
+    navigate(`/explore?q=${encodeURIComponent(cleaned)}&smart=1`);
   };
 
+  const handleQuickImageUpload = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setAnalyzingPhoto(true);
+    try {
+      const compressed = await compressImageFile(file);
+      const res = await analyzeImageApi(compressed.dataUrl, compressed.mimeType, file.name);
+      const searchTerms = [res.data.primary_color, res.data.brand, res.data.item_name]
+        .filter(Boolean)
+        .join(' ');
+      if (searchTerms) {
+        notify(
+          res.meta.source === 'live'
+            ? `Photo analyzed via Gemini: searching for "${searchTerms}"`
+            : `Offline Sample AI: searching for "${searchTerms}"`,
+          'info'
+        );
+        navigate(`/explore?q=${encodeURIComponent(searchTerms)}&smart=1`);
+      } else {
+        navigate('/explore');
+      }
+    } catch {
+      notify('Could not process that image. Please try another JPEG, PNG, or WebP.', 'error');
+    } finally {
+      setAnalyzingPhoto(false);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+    }
+  };
+
+  const aiNotice =
+    aiStatus.geminiConfigured && aiStatus.groqConfigured
+      ? 'Live AI connected'
+      : 'Offline Demo Mode active — local sample parsing enabled';
+
   return (
-    <main>
-      {/* Hero Split Section */}
-      <section className="border-b border-slate-200 bg-white">
-        <div className="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:px-8 lg:py-16">
-          <div className="grid items-stretch gap-10 lg:grid-cols-12">
-            <div className="flex flex-col justify-center lg:col-span-6">
-              <p className="text-sm font-medium text-blue-800">
-                University Property Recovery Portal
-              </p>
-              <h1
-                className="mt-3 font-display text-4xl font-bold tracking-tight text-slate-900 sm:text-5xl leading-[1.1]"
-                style={{ textWrap: 'balance' }}
-              >
-                Reuniting campus belongings with verified owners.
-              </h1>
-              <p className="mt-4 max-w-xl text-base leading-relaxed text-slate-600">
-                Report misplaced electronics, ID cards, books, or keys across every university building. Log found items, submit verifiable ownership claims, and track returns directly through Student Affairs.
-              </p>
+    <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8 space-y-12">
+      {/* Hero Section */}
+      <section className="relative overflow-hidden rounded-3xl border border-indigo-100 dark:border-indigo-900/50 bg-gradient-to-br from-white via-[#F8FAFC] to-[#EDE9FE]/80 dark:from-slate-900 dark:via-slate-900 dark:to-indigo-950/60 p-6 sm:p-10 lg:p-12 shadow-xs">
+        <div className="grid items-center gap-8 lg:grid-cols-12">
+          <motion.div
+            initial={{ opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.45 }}
+            className="lg:col-span-7"
+          >
+            <div className="inline-flex items-center gap-2 rounded-full bg-[#EDE9FE] dark:bg-indigo-950/90 px-3.5 py-1 text-xs font-semibold text-[#4F46E5] dark:text-indigo-300">
+              <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+              {CAMPUS_NAME} · {aiNotice}
+            </div>
 
-              {/* Primary & Secondary Action Buttons */}
-              <div className="mt-7 flex flex-wrap items-center gap-3">
-                <Link
-                  to="/report/lost"
-                  className="inline-flex items-center gap-2 rounded-lg bg-blue-800 px-5 py-3 text-sm font-semibold text-white hover:bg-blue-900 transition-colors whitespace-nowrap"
-                >
-                  <span>I Lost Something</span>
-                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                </Link>
-                <Link
-                  to="/report/found"
-                  className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-5 py-3 text-sm font-semibold text-slate-900 hover:bg-slate-50 transition-colors whitespace-nowrap"
-                >
-                  <span>I Found Something</span>
-                </Link>
-                {!user && (
-                  <Link
-                    to="/login"
-                    className="px-3 py-3 text-sm font-medium text-slate-700 hover:text-blue-800 transition-colors whitespace-nowrap"
+            <h1 className="mt-4 text-3xl sm:text-5xl font-extrabold tracking-tight text-[#0F172A] dark:text-white leading-[1.08]">
+              Lost something on campus?
+            </h1>
+            <p className="mt-3 max-w-xl text-base sm:text-lg text-slate-600 dark:text-slate-300 leading-relaxed">
+              {APP_TAGLINE} Describe it in plain English or Hinglish, upload a photograph, and let similarity matching highlight likely recoveries.
+            </p>
+
+            {/* Natural Language AI Search Bar with Image Upload */}
+            <form onSubmit={handleSearchSubmit} className="mt-6">
+              <div className="flex flex-col sm:flex-row gap-2 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 p-2 shadow-sm focus-within:border-[#4F46E5] focus-within:ring-2 focus-within:ring-indigo-500/20">
+                <div className="flex flex-1 items-center gap-2.5 px-2.5">
+                  <Search className="h-4.5 w-4.5 shrink-0 text-slate-400" aria-hidden="true" />
+                  <input
+                    type="text"
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                    aria-label="Natural language AI search"
+                    placeholder='Try "kala Sony headphone library ke paas" or "blue bottle"'
+                    className="w-full bg-transparent py-2 text-sm text-[#0F172A] dark:text-white placeholder:text-slate-400 focus:outline-none"
+                  />
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    onChange={handleQuickImageUpload}
+                    className="hidden"
+                    aria-label="Upload photo to search"
+                  />
+                  <button
+                    type="button"
+                    disabled={analyzingPhoto}
+                    onClick={() => fileInputRef.current?.click()}
+                    title="Search using a photo"
+                    aria-label="Search using a photo"
+                    className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 px-3 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-60"
                   >
-                    Demo Accounts →
-                  </Link>
-                )}
-              </div>
-
-              {/* Direct Search Bar */}
-              <form
-                onSubmit={handleSearch}
-                className="mt-8 rounded-xl border border-slate-200 bg-slate-50 p-2"
-              >
-                <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-                  <div className="flex items-center gap-1 rounded-lg bg-slate-200/70 p-1 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => setSearchScope('found')}
-                      className={`rounded-md px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                        searchScope === 'found'
-                          ? 'bg-white text-slate-900 shadow-xs'
-                          : 'text-slate-600 hover:text-slate-900'
-                      }`}
-                    >
-                      Found Items
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setSearchScope('lost')}
-                      className={`rounded-md px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                        searchScope === 'lost'
-                          ? 'bg-white text-slate-900 shadow-xs'
-                          : 'text-slate-600 hover:text-slate-900'
-                      }`}
-                    >
-                      Lost Reports
-                    </button>
-                  </div>
-
-                  <div className="relative flex-1">
-                    <Search
-                      className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
-                      aria-hidden="true"
-                    />
-                    <label htmlFor="home-search-input" className="sr-only">
-                      Search lost or found items
-                    </label>
-                    <input
-                      id="home-search-input"
-                      type="search"
-                      value={searchQuery}
-                      onChange={(e) => setSearchQuery(e.target.value)}
-                      placeholder="Search by item name, brand, or campus location..."
-                      className="w-full rounded-lg border border-transparent bg-white py-2.5 pl-9 pr-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-800 focus:outline-none"
-                    />
-                  </div>
-
+                    {analyzingPhoto ? (
+                      <Loader2 className="h-4 w-4 animate-spin text-[#4F46E5]" />
+                    ) : (
+                      <Camera className="h-4 w-4 text-[#4F46E5] dark:text-indigo-400" />
+                    )}
+                    <span className="hidden sm:inline">Photo</span>
+                  </button>
                   <button
                     type="submit"
-                    className="rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white hover:bg-slate-800 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                    className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-[#4F46E5] to-[#7C3AED] px-5 text-sm font-semibold text-white shadow-sm hover:opacity-95 transition-opacity"
                   >
                     Search
                   </button>
                 </div>
-              </form>
-            </div>
-
-            <div className="lg:col-span-6">
-              <div className="relative h-64 overflow-hidden rounded-xl border border-slate-200 bg-slate-100 sm:h-80 lg:h-full">
-                <img
-                  src={HERO_CAMPUS_IMAGE}
-                  alt="Rajiv Gandhi Proudyogiki Vishwavidyalaya M.P. campus main building"
-                  referrerPolicy="no-referrer"
-                  className="h-full w-full object-cover object-top"
-                />
-                <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-slate-950/90 via-slate-950/60 to-transparent p-5 pt-12 text-white">
-                  <p className="text-xs font-medium text-slate-100">
-                    Central Library · Computer Labs · Hostels · Auditorium · 11 Campus Zones
-                  </p>
-                  <p className="mt-1 text-sm font-semibold text-white">
-                    Verified handover desk backed by Student Affairs &amp; Campus Security
-                  </p>
-                </div>
               </div>
-            </div>
-          </div>
+            </form>
 
-          {/* Full-width 4-Column Live Statistics Strip */}
-          <div className="mt-12 grid grid-cols-2 divide-y divide-slate-200 rounded-xl border border-slate-200 bg-slate-50/70 sm:grid-cols-4 sm:divide-x sm:divide-y-0">
-            {[
-              {
-                label: 'Total Reports',
-                value: data?.stats.totalReports,
-                sub: 'Logged across campus',
-              },
-              {
-                label: 'Items Found',
-                value: data?.stats.itemsFound,
-                sub: 'Turned in & cataloged',
-              },
-              {
-                label: 'Items Returned',
-                value: data?.stats.itemsReturned,
-                sub: 'Verified handovers',
-              },
-              {
-                label: 'Active Claims',
-                value: data?.stats.activeClaims,
-                sub: 'In review or approved',
-              },
-            ].map((stat) => (
-              <div key={stat.label} className="p-5 sm:p-6">
-                <p className="text-xs font-medium text-slate-500">{stat.label}</p>
-                <p className="mt-2 font-mono text-3xl font-semibold tracking-tight text-slate-900 tabular-nums">
-                  {loading ? '—' : (stat.value ?? 0)}
-                </p>
-                <p className="mt-1 text-xs text-slate-500">{stat.sub}</p>
-              </div>
-            ))}
-          </div>
-          {error && (
-            <p className="mt-3 text-xs text-red-700" role="alert">
-              {error}
-            </p>
-          )}
+            {/* Primary CTA Buttons */}
+            <div className="mt-5 flex flex-wrap items-center gap-3">
+              <Link
+                to="/report-lost"
+                className="inline-flex items-center gap-2 rounded-xl bg-[#F97316] px-5 py-2.5 text-sm font-semibold text-white shadow-xs hover:bg-orange-600 transition-colors"
+              >
+                Report Lost Item
+                <ArrowRight className="h-4 w-4" />
+              </Link>
+              <Link
+                to="/report-found"
+                className="inline-flex items-center gap-2 rounded-xl bg-[#10B981] px-5 py-2.5 text-sm font-semibold text-white shadow-xs hover:bg-emerald-600 transition-colors"
+              >
+                Report Found Item
+              </Link>
+              <Link
+                to="/matches"
+                className="inline-flex items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-4 py-2.5 text-sm font-semibold text-[#0F172A] dark:text-white hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
+              >
+                <GitCompareArrows className="h-4 w-4 text-[#4F46E5] dark:text-indigo-400" />
+                View Matches
+              </Link>
+            </div>
+          </motion.div>
+
+          {/* Hero Illustration */}
+          <motion.div
+            initial={{ opacity: 0, scale: 0.97 }}
+            animate={{ opacity: 1, scale: 1 }}
+            transition={{ duration: 0.5, delay: 0.1 }}
+            className="lg:col-span-5"
+          >
+            <div className="overflow-hidden rounded-2xl border border-indigo-100/90 dark:border-indigo-900/60 bg-white dark:bg-slate-950 shadow-md aspect-[16/10] lg:aspect-[4/3]">
+              <img
+                src={HERO_ILLUSTRATION}
+                alt="Floating campus belongings including headphones, backpack, wallet, keys, and bottle"
+                referrerPolicy="no-referrer"
+                className="h-full w-full object-cover"
+              />
+            </div>
+          </motion.div>
         </div>
       </section>
 
-      {/* Recently Reported Items */}
-      <section className="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:px-8">
-        <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+      {/* Dynamic Statistics Cards (Single 4-Column Row) */}
+      <section aria-label="Campus recovery statistics" className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+        <div className="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-xs">
+          <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Active Lost Reports</p>
+          <p className="mt-2 font-mono text-3xl font-bold tabular-nums text-[#F97316]">
+            {stats.activeLost}
+          </p>
+          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Open searches on campus</p>
+        </div>
+        <div className="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-xs">
+          <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Active Found Items</p>
+          <p className="mt-2 font-mono text-3xl font-bold tabular-nums text-[#10B981]">
+            {stats.activeFound}
+          </p>
+          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Ready for verification</p>
+        </div>
+        <div className="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-xs">
+          <p className="text-xs font-medium text-slate-500 dark:text-slate-400">AI Similarity Matches</p>
+          <p className="mt-2 font-mono text-3xl font-bold tabular-nums text-[#4F46E5] dark:text-indigo-400">
+            {stats.aiMatchesCount}
+          </p>
+          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Pairs scoring 50+ / 100</p>
+        </div>
+        <div className="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-xs">
+          <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Items Recovered</p>
+          <div className="mt-2 flex items-center gap-2">
+            <p className="font-mono text-3xl font-bold tabular-nums text-[#0F172A] dark:text-white">
+              {stats.recovered}
+            </p>
+            <CheckCircle2 className="h-5 w-5 text-[#10B981]" aria-hidden="true" />
+          </div>
+          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Returned to students</p>
+        </div>
+      </section>
+
+      {/* AI Recommended Matches */}
+      <section aria-label="AI recommended matches">
+        <div className="flex items-end justify-between gap-4">
           <div>
-            <h2 className="font-display text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
-              Recently Reported Items
+            <h2 className="text-xl font-bold tracking-tight text-[#0F172A] dark:text-white">
+              AI Recommended Matches
             </h2>
-            <p className="mt-1.5 text-sm text-slate-600">
-              Latest lost and found listings submitted by students and campus staff.
+            <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
+              High-similarity lost and found pairs weighted across type, color, brand, features, location, and date.
             </p>
           </div>
-          <div className="flex items-center gap-4 text-sm font-medium">
-            <Link
-              to="/found"
-              className="text-blue-800 hover:text-blue-900 transition-colors whitespace-nowrap"
-            >
-              Browse Found →
-            </Link>
-            <Link
-              to="/lost"
-              className="text-slate-700 hover:text-slate-900 transition-colors whitespace-nowrap"
-            >
-              Browse Lost →
-            </Link>
-          </div>
+          <Link
+            to="/matches"
+            className="shrink-0 inline-flex items-center gap-1.5 text-sm font-semibold text-[#4F46E5] dark:text-indigo-400 hover:underline"
+          >
+            Compare all
+            <ArrowRight className="h-4 w-4" />
+          </Link>
         </div>
 
-        {loading ? (
-          <div className="mt-8 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-            {Array.from({ length: 6 }).map((_, idx) => (
-              <div
-                key={idx}
-                className="h-80 animate-pulse rounded-xl border border-slate-200 bg-white"
-              />
-            ))}
-          </div>
-        ) : data && data.recentItems.length > 0 ? (
-          <div className="mt-8 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-            {data.recentItems.map((item) => (
-              <ItemCard key={item.id} item={item} />
-            ))}
+        {topMatches.length === 0 ? (
+          <div className="mt-5 rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 p-8 text-center">
+            <Package className="mx-auto h-8 w-8 text-slate-400" />
+            <p className="mt-2 text-sm font-medium text-slate-700 dark:text-slate-300">
+              No active matches above 60 right now.
+            </p>
           </div>
         ) : (
-          <div className="mt-8 rounded-xl border border-slate-200 bg-white p-10 text-center">
-            <p className="text-sm text-slate-600">No campus items have been reported yet.</p>
+          <div className="mt-5 grid gap-5 md:grid-cols-3">
+            {topMatches.map(({ match, lost, found }) => (
+              <Link
+                key={match.id}
+                to={`/matches?matchId=${encodeURIComponent(match.id)}`}
+                className="group flex flex-col overflow-hidden rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 shadow-xs transition-all hover:-translate-y-0.5 hover:border-indigo-300 dark:hover:border-indigo-700 hover:shadow-md"
+              >
+                <div className="flex items-center justify-between gap-2 pb-3">
+                  <span className="text-xs font-semibold text-[#4F46E5] dark:text-indigo-400">
+                    {match.band}
+                  </span>
+                  <span className="font-mono text-xs font-bold tabular-nums text-[#10B981]">
+                    Similarity {match.similarityScore}/100
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="relative aspect-[4/3] overflow-hidden rounded-xl bg-slate-100 dark:bg-slate-800">
+                    <ItemMedia
+                      src={lost.imageUrl}
+                      blob={lost.imageBlob}
+                      alt={lost.title}
+                      category={lost.category}
+                    />
+                    <span className="absolute bottom-1.5 left-1.5 rounded bg-[#F97316] px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                      Lost
+                    </span>
+                  </div>
+                  <div className="relative aspect-[4/3] overflow-hidden rounded-xl bg-slate-100 dark:bg-slate-800">
+                    <ItemMedia
+                      src={found.imageUrl}
+                      blob={found.imageBlob}
+                      alt={found.title}
+                      category={found.category}
+                    />
+                    <span className="absolute bottom-1.5 left-1.5 rounded bg-[#10B981] px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                      Found
+                    </span>
+                  </div>
+                </div>
+
+                <h3 className="mt-3 line-clamp-1 text-sm font-semibold text-[#0F172A] dark:text-white group-hover:text-[#4F46E5] dark:group-hover:text-indigo-300">
+                  {lost.title}
+                </h3>
+                <p className="mt-1 line-clamp-2 text-xs text-slate-600 dark:text-slate-400">
+                  {match.explanation}
+                </p>
+              </Link>
+            ))}
           </div>
         )}
       </section>
 
-      {/* How It Works — Editorial Numbering */}
-      <section className="border-y border-slate-200 bg-white">
-        <div className="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:px-8">
-          <div className="max-w-2xl">
-            <h2 className="font-display text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
-              How Campus Recovery Works
+      {/* Category Shortcuts */}
+      <section aria-label="Category shortcuts">
+        <h2 className="text-xl font-bold tracking-tight text-[#0F172A] dark:text-white">
+          Browse by Category
+        </h2>
+        <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-8">
+          {CATEGORY_SHORTCUTS.map(({ name, icon: Icon }) => (
+            <Link
+              key={name}
+              to={`/explore?category=${encodeURIComponent(name)}`}
+              className="group flex flex-col items-center rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 text-center transition-all hover:border-indigo-300 dark:hover:border-indigo-700 hover:bg-[#EDE9FE]/30 dark:hover:bg-indigo-950/30"
+            >
+              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#EDE9FE]/80 dark:bg-indigo-950 text-[#4F46E5] dark:text-indigo-300 group-hover:bg-[#4F46E5] group-hover:text-white transition-colors">
+                <Icon className="h-5 w-5" aria-hidden="true" />
+              </div>
+              <span className="mt-2.5 line-clamp-1 text-xs font-semibold text-[#0F172A] dark:text-white">
+                {name.split(' ')[0]}
+              </span>
+              <span className="mt-0.5 font-mono text-[11px] tabular-nums text-slate-500 dark:text-slate-400">
+                {categoryCounts[name] || 0} items
+              </span>
+            </Link>
+          ))}
+        </div>
+      </section>
+
+      {/* Recently Reported Items */}
+      <section aria-label="Recently reported items">
+        <div className="flex items-end justify-between gap-4">
+          <div>
+            <h2 className="text-xl font-bold tracking-tight text-[#0F172A] dark:text-white">
+              Recently Reported Items
             </h2>
-            <p className="mt-2 text-sm leading-relaxed text-slate-600">
-              A transparent, auditable four-step workflow designed for university security offices and student convenience.
+            <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
+              Latest lost and found listings across {CAMPUS_NAME}.
             </p>
           </div>
+          <Link
+            to="/explore"
+            className="shrink-0 inline-flex items-center gap-1.5 text-sm font-semibold text-[#4F46E5] dark:text-indigo-400 hover:underline"
+          >
+            Explore all
+            <ArrowRight className="h-4 w-4" />
+          </Link>
+        </div>
 
-          <div className="mt-10 grid gap-8 sm:grid-cols-2 lg:grid-cols-4">
-            {[
-              {
-                num: '01.',
-                title: 'Log a Lost or Found Report',
-                body: 'Submit item details, building location, date, and an optional photo. Every report receives a unique tracking ID.',
-              },
-              {
-                num: '02.',
-                title: 'Search & Filter Across Campus',
-                body: 'Filter active listings by building, category, color, brand, and date directly from the campus database.',
-              },
-              {
-                num: '03.',
-                title: 'Submit Verifiable Claim',
-                body: 'Owners submit private identifying details and proof on Found items without exposing personal contact info publicly.',
-              },
-              {
-                num: '04.',
-                title: 'Verify & Mark Returned',
-                body: 'Finders or campus administrators approve valid claims, trigger instant notifications, and log completed returns.',
-              },
-            ].map((step) => (
-              <div key={step.num} className="border-t border-slate-200 pt-5">
-                <p className="font-mono text-sm font-semibold text-blue-800">{step.num}</p>
-                <h3 className="mt-2 font-display text-base font-semibold text-slate-900">
-                  {step.title}
-                </h3>
-                <p className="mt-2 text-sm leading-relaxed text-slate-600">{step.body}</p>
-              </div>
-            ))}
-          </div>
+        <div className="mt-5 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+          {recentItems.map((item) => (
+            <ItemCard key={item.id} item={item} onSelect={setSelectedItem} />
+          ))}
         </div>
       </section>
 
-      {/* Safety Tips + Evaluation Demo Guide Callout */}
-      <section className="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:px-8">
-        <div className="grid gap-8 lg:grid-cols-12">
-          <div className="rounded-xl border border-slate-200 bg-white p-6 sm:p-8 lg:col-span-7">
-            <div className="flex items-center gap-2.5 text-slate-900">
-              <ShieldCheck className="h-5 w-5 text-blue-800" aria-hidden="true" />
-              <h2 className="font-display text-xl font-bold tracking-tight">
-                Campus Verification &amp; Safety Tips
-              </h2>
-            </div>
-            <ul className="mt-5 space-y-3.5 text-sm leading-relaxed text-slate-600">
-              <li className="border-b border-slate-100 pb-3">
-                <strong className="font-semibold text-slate-900">Keep unique identifiers private:</strong>{' '}
-                When reporting a Found item, omit serial numbers, PINs, or wallet contents so only the rightful owner can describe them in a claim.
-              </li>
-              <li className="border-b border-slate-100 pb-3">
-                <strong className="font-semibold text-slate-900">Meet at official campus desks:</strong>{' '}
-                Exchange recovered items during daytime hours at the Central Library desk, Department Office, or Main Security Gate.
-              </li>
-              <li className="border-b border-slate-100 pb-3">
-                <strong className="font-semibold text-slate-900">Verify College ID cards:</strong>{' '}
-                Confirm the claimant’s university enrollment ID before marking an item as returned.
-              </li>
-              <li>
-                <strong className="font-semibold text-slate-900">Use platform messaging:</strong>{' '}
-                Coordinate questions through the built-in contact form—your personal email and phone number are never shown publicly.
-              </li>
-            </ul>
-          </div>
-
-          <div className="flex flex-col justify-between rounded-xl border border-slate-200 bg-slate-900 p-6 text-white sm:p-8 lg:col-span-5">
-            <div>
-              <p className="font-mono text-xs font-medium text-blue-300">
-                Project Evaluation Walkthrough
-              </p>
-              <h2 className="mt-2 font-display text-2xl font-bold tracking-tight">
-                Interactive Demo Guide
-              </h2>
-              <p className="mt-3 text-sm leading-relaxed text-slate-300">
-                Testing the full student and administrator lifecycle? Follow our structured evaluation checklist with seeded Student, Staff, and Admin accounts.
-              </p>
-              <dl className="mt-5 space-y-2 border-t border-slate-800 pt-4 text-xs text-slate-300">
-                <div className="flex justify-between gap-2">
-                  <dt className="text-slate-400">Student Demo</dt>
-                  <dd className="font-mono text-white">student@campus.com</dd>
-                </div>
-                <div className="flex justify-between gap-2">
-                  <dt className="text-slate-400">Staff Demo</dt>
-                  <dd className="font-mono text-white">staff@campus.com</dd>
-                </div>
-                <div className="flex justify-between gap-2">
-                  <dt className="text-slate-400">Admin Demo</dt>
-                  <dd className="font-mono text-white">admin@campus.com</dd>
-                </div>
-              </dl>
-            </div>
-
-            <div className="mt-6 flex flex-wrap gap-3">
-              <Link
-                to="/demo-guide"
-                className="inline-flex items-center gap-2 rounded-lg bg-white px-4 py-2.5 text-sm font-semibold text-slate-900 hover:bg-slate-100 transition-colors"
-              >
-                <span>Open Demo Guide</span>
-                <ArrowRight className="h-4 w-4" aria-hidden="true" />
-              </Link>
-              <Link
-                to="/login"
-                className="inline-flex items-center rounded-lg border border-slate-700 px-4 py-2.5 text-sm font-medium text-white hover:bg-slate-800 transition-colors"
-              >
-                Sign In with Demo Account
-              </Link>
-            </div>
-          </div>
-        </div>
-      </section>
-    </main>
+      <ItemDetailModal
+        item={selectedItem}
+        onClose={() => setSelectedItem(null)}
+        onClaim={(item) => {
+          setSelectedItem(null);
+          setClaimTarget(item);
+        }}
+      />
+      <ClaimModal foundItem={claimTarget} onClose={() => setClaimTarget(null)} />
+    </div>
   );
 }

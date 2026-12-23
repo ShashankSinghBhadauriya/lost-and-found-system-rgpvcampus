@@ -1,83 +1,153 @@
-import express from 'express';
-import cookieParser from 'cookie-parser';
+import 'dotenv/config';
+import express, { type Request, type Response, type NextFunction } from 'express';
 import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { ensureDatabaseSchema, prisma } from './server/lib/prisma.ts';
-import { ensureDummyDataSeeded } from './server/lib/seedData.ts';
-import { authenticateOptional, csrfGuard } from './server/lib/auth.ts';
-import { errorHandler } from './server/lib/errors.ts';
-import { UPLOADS_DIR } from './server/lib/storage.ts';
-import { authRouter } from './server/routes/auth.ts';
-import { itemsRouter } from './server/routes/items.ts';
-import { claimsRouter } from './server/routes/claims.ts';
-import { messagesRouter } from './server/routes/messages.ts';
-import { notificationsRouter } from './server/routes/notifications.ts';
-import { uploadsRouter } from './server/routes/uploads.ts';
-import { adminRouter } from './server/routes/admin.ts';
+import { ZodError } from 'zod';
+import {
+  analyzeImageRequestSchema,
+  extractDescriptionRequestSchema,
+  smartSearchRequestSchema,
+  verifyClaimRequestSchema,
+} from './server/lib/aiSchemas.ts';
+import {
+  AiServiceError,
+  analyzeImageWithGemini,
+  extractDescriptionWithGroq,
+  getAiAvailability,
+  smartSearchWithGroq,
+  verifyClaimWithGroq,
+} from './server/lib/aiService.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 async function startServer() {
-  // Automatically initialize SQLite tables and seed dummy data with zero env vars
-  await ensureDatabaseSchema(prisma);
-  await ensureDummyDataSeeded(prisma);
-
   const app = express();
   const PORT = Number.parseInt(process.env.PORT || '3000', 10);
 
   app.set('trust proxy', 1);
-
-  // Core middleware
-  app.use(express.json({ limit: '1mb' }));
+  // Allow Google Sign-In OAuth popups to communicate back to the opener window
+  app.use((_req, res, next) => {
+    res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
+    next();
+  });
+  app.use(express.json({ limit: '5mb' }));
   app.use(express.urlencoded({ extended: false }));
-  app.use(cookieParser());
 
-  // Safe local uploads serving with path confinement & nosniff header
-  fs.mkdirSync(UPLOADS_DIR, { recursive: true });
-  app.get('/uploads/:filename', (req, res, next) => {
-    const safeName = path.basename(req.params.filename);
-    const resolved = path.resolve(UPLOADS_DIR, safeName);
-    if (!resolved.startsWith(UPLOADS_DIR + path.sep) || !fs.existsSync(resolved)) {
-      res.status(404).json({ error: 'Uploaded file not found.' });
-      return;
-    }
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Cache-Control', 'public, max-age=86400');
-    res.sendFile(resolved, (err) => {
-      if (err) next(err);
-    });
-  });
-
-  // API authentication context + CSRF protection on mutations
-  app.use('/api', authenticateOptional);
-  app.use('/api', csrfGuard);
-
-  // Health endpoint
+  // Lightweight health endpoint
   app.get('/api/health', (_req, res) => {
-    res.json({ status: 'ok', service: 'campus-lost-and-found' });
+    res.json({ status: 'ok', service: 'campusfind-ai' });
   });
 
-  // Domain API routers
-  app.use('/api/auth', authRouter);
-  app.use('/api/items', itemsRouter);
-  app.use('/api/claims', claimsRouter);
-  app.use('/api/messages', messagesRouter);
-  app.use('/api/notifications', notificationsRouter);
-  app.use('/api/uploads', uploadsRouter);
-  app.use('/api/admin', adminRouter);
+  // Expose ONLY boolean availability & model names (never secrets or key prefixes)
+  app.get('/api/ai-status', (_req, res) => {
+    res.json(getAiAvailability());
+  });
 
-  // Unknown API route 404
+  // 1. Gemini Image Analysis
+  app.post('/api/analyze-image', async (req, res, next) => {
+    try {
+      const parsed = analyzeImageRequestSchema.parse(req.body);
+      const result = await analyzeImageWithGemini(parsed.imageBase64, parsed.mimeType);
+      res.json({
+        source: 'live',
+        provider: 'gemini',
+        model: result.model,
+        data: result.data,
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // 2. Groq Natural Language Description Extraction (English + Hinglish)
+  app.post('/api/extract-description', async (req, res, next) => {
+    try {
+      const parsed = extractDescriptionRequestSchema.parse(req.body);
+      const result = await extractDescriptionWithGroq(parsed.description, parsed.hintType);
+      res.json({
+        source: 'live',
+        provider: 'groq',
+        model: result.model,
+        data: result.data,
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // 3. Groq Smart Search Filter Extraction
+  app.post('/api/smart-search', async (req, res, next) => {
+    try {
+      const parsed = smartSearchRequestSchema.parse(req.body);
+      const result = await smartSearchWithGroq(parsed.query);
+      res.json({
+        source: 'live',
+        provider: 'groq',
+        model: result.model,
+        data: result.data,
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // 4. Groq Private Ownership Verification Comparison
+  app.post('/api/verify-claim', async (req, res, next) => {
+    try {
+      const parsed = verifyClaimRequestSchema.parse(req.body);
+      const result = await verifyClaimWithGroq(
+        parsed.itemTitle,
+        parsed.privateVerification,
+        parsed.claimantAnswer
+      );
+      res.json({
+        source: 'live',
+        provider: 'groq',
+        model: result.model,
+        data: result.data,
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // Unknown API route handler
   app.use('/api', (_req, res) => {
     res.status(404).json({ error: 'API endpoint not found.' });
   });
 
-  // Centralized safe error handler
-  app.use(errorHandler);
+  // Safe centralized error handler
+  app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    if (err instanceof ZodError) {
+      res.status(400).json({
+        error: err.issues[0]?.message || 'Invalid request payload.',
+        code: 'VALIDATION_ERROR',
+      });
+      return;
+    }
+    if (err instanceof AiServiceError) {
+      res.status(err.statusCode).json({
+        error: err.message,
+        code: err.code,
+        provider: err.provider,
+        mode: 'unavailable',
+      });
+      return;
+    }
+    if (err instanceof SyntaxError && 'body' in err) {
+      res.status(400).json({ error: 'Malformed JSON request body.', code: 'INVALID_JSON' });
+      return;
+    }
+    console.error('[CampusFind AI Server Error]', err);
+    res.status(500).json({
+      error: 'Unexpected server error occurred. Please try again.',
+      code: 'INTERNAL_ERROR',
+    });
+  });
 
-  // Frontend serving: serve built dist/ automatically when present (zero NODE_ENV required),
-  // and use Vite middleware only in explicit dev mode or when dist/ has not been built yet.
+  // Serve Vite dev middleware in explicit dev mode or built dist/ in production
   const distDir = path.resolve(__dirname, 'dist');
   const distIndexPath = path.join(distDir, 'index.html');
   const useViteDevMiddleware =
@@ -87,7 +157,10 @@ async function startServer() {
   if (useViteDevMiddleware) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        hmr: process.env.DISABLE_HMR !== 'true',
+      },
       appType: 'spa',
     });
     app.use(vite.middlewares);
@@ -98,12 +171,18 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
-    console.log(`Campus Lost & Found server running on http://localhost:${PORT}`);
+  const server = app.listen(PORT, '0.0.0.0', () => {
+    console.log(`CampusFind AI server running on http://localhost:${PORT}`);
   });
+
+  const shutdown = () => {
+    server.close(() => process.exit(0));
+  };
+  process.on('SIGTERM', shutdown);
+  process.on('SIGINT', shutdown);
 }
 
 startServer().catch((err) => {
-  console.error('Failed to start server:', err);
+  console.error('Failed to start CampusFind AI server:', err);
   process.exit(1);
 });

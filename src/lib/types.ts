@@ -1,142 +1,140 @@
-import type {
-  CampusLocation,
-  ClaimStatus,
-  ItemCategory,
-  ItemStatus,
-  ItemType,
-  UserRole,
-} from './constants';
+import type { ItemCategory, CampusLocation } from './constants.ts';
+
+export type ReportType = 'LOST' | 'FOUND';
+export type ItemStatus = 'ACTIVE' | 'CLAIMED' | 'RECOVERED';
+export type ClaimStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'RECOVERED';
+export type VerificationVerdict = 'consistent' | 'inconsistent' | 'manual_review';
+export type MatchBand = 'Strong Match' | 'Likely Match' | 'Possible Match' | 'Weak Match';
 
 export interface UserProfile {
   id: string;
   name: string;
   email: string;
-  collegeId: string;
-  role: UserRole;
-  department: string;
-  phone: string | null;
-  profileImage: string | null;
-  isSuspended: boolean;
-  createdAt: string;
-  _count?: {
-    items: number;
-    claims: number;
-  };
+  enrollmentNo: string;
+  branch: string;
+  semester: string;
+  initials: string;
+  avatarColor: string;
+  photoUrl?: string | null;
+  isGoogleAccount?: boolean;
 }
 
-export interface PublicReporter {
-  id: string;
-  name: string;
-  role: UserRole;
-  department: string;
-  profileImage: string | null;
+export interface ExtractedAttributes {
+  item_name: string | null;
+  category: string | null;
+  brand: string | null;
+  primary_color: string | null;
+  secondary_color: string | null;
+  material: string | null;
+  visible_text: string | null;
+  unique_features: string | null;
+  keywords: string[];
 }
 
-export interface ItemRecord {
+export interface AiCallMeta {
+  source: 'live' | 'offline-demo' | 'manual';
+  provider?: 'gemini' | 'groq' | 'local';
+  model?: string;
+  notice?: string;
+}
+
+export interface ItemReport {
   id: string;
-  itemCode: string;
+  code: string;
+  type: ReportType;
+  status: ItemStatus;
   title: string;
   description: string;
   category: ItemCategory;
-  color: string;
   brand: string;
+  primaryColor: string;
+  secondaryColor: string;
+  material: string;
+  visibleText: string;
+  uniqueFeatures: string;
+  keywords: string[];
   location: CampusLocation;
-  date: string;
-  status: ItemStatus;
-  type: ItemType;
+  date: string; // YYYY-MM-DD
+  time: string; // HH:MM
+  custody?: string; // Only for FOUND items
+  /**
+   * Private verification note stored by finder.
+   * NEVER rendered in public cards, search results, or match explanations.
+   */
+  privateVerification?: string;
+  verificationPrompt?: string;
   imageUrl: string | null;
-  additionalInfo: string;
-  reportedById: string;
+  imageBlob?: Blob | null;
+  imageMimeType?: string | null;
+  reporterId: string;
+  aiMeta?: AiCallMeta;
   createdAt: string;
   updatedAt: string;
-  reportedBy?: PublicReporter & { collegeId?: string };
-  _count?: {
-    claims: number;
-    messages?: number;
-  };
+}
+
+export interface MatchAttributeRow {
+  key: 'itemType' | 'color' | 'brand' | 'features' | 'location' | 'dateTime';
+  label: string;
+  weight: number;
+  earned: number;
+  status: 'match' | 'partial' | 'conflict' | 'missing';
+  lostValue: string;
+  foundValue: string;
+  note: string;
+}
+
+export interface MatchRecord {
+  id: string;
+  lostItemId: string;
+  foundItemId: string;
+  similarityScore: number; // 0..100
+  band: MatchBand;
+  breakdown: MatchAttributeRow[];
+  matchingAttributes: string[];
+  conflictingAttributes: string[];
+  explanation: string;
+  dismissed: boolean;
+  calculatedAt: string;
 }
 
 export interface ClaimRecord {
   id: string;
   itemId: string;
+  lostItemId?: string | null;
   claimantId: string;
-  reason: string;
-  identifyingInfo: string;
-  proof: string;
+  finderId: string;
+  claimantAnswer: string;
+  contactNote: string;
+  verdict: VerificationVerdict;
+  verdictSource: 'live' | 'offline-demo';
+  verdictExplanation: string;
+  matchedClues: string[];
+  mismatchedClues: string[];
   status: ClaimStatus;
-  reviewNote: string | null;
-  reviewedById: string | null;
+  finderNote?: string;
   createdAt: string;
   updatedAt: string;
-  item?: Partial<ItemRecord> & {
-    id: string;
-    itemCode: string;
-    title: string;
-    type: ItemType;
-    status: ItemStatus;
-    location: string;
-  };
-  claimant?: {
-    id: string;
-    name: string;
-    collegeId: string;
-    role: UserRole;
-    department: string;
-  };
-  reviewedBy?: {
-    id: string;
-    name: string;
-    role: UserRole;
-  } | null;
 }
 
-export interface NotificationRecord {
+export interface AppNotification {
   id: string;
   userId: string;
   title: string;
   message: string;
-  link: string | null;
+  link: string;
   read: boolean;
   createdAt: string;
 }
 
-export interface MessageRecord {
-  id: string;
-  itemId: string;
-  senderId: string;
-  recipientId: string;
-  body: string;
-  read: boolean;
-  createdAt: string;
-  item: {
-    id: string;
-    itemCode: string;
-    title: string;
-    type: ItemType;
-  };
-  sender: PublicReporter;
-  recipient: PublicReporter;
-}
-
-export interface ActivityLogRecord {
-  id: string;
-  actorId: string | null;
-  action: string;
-  targetType: string;
-  targetId: string;
-  details: string;
-  createdAt: string;
-  actor: {
-    id: string;
-    name: string;
-    role: UserRole;
-    collegeId: string;
-  } | null;
-}
-
-export interface PaginationMeta {
-  page: number;
-  limit: number;
-  total: number;
-  totalPages: number;
+export interface SmartSearchFilters {
+  keywords: string[];
+  category: string | null;
+  location: string | null;
+  color: string | null;
+  brand: string | null;
+  type: ReportType | null;
+  status: ItemStatus | null;
+  date_from: string | null;
+  date_to: string | null;
+  normalized_query: string | null;
 }

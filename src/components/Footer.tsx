@@ -1,78 +1,50 @@
 import { Link } from 'react-router-dom';
+import { Sparkles } from 'lucide-react';
+import { APP_NAME, APP_TAGLINE, CAMPUS_NAME } from '../lib/constants';
 
 export function Footer() {
   return (
-    <footer className="mt-20 border-t border-slate-200 bg-white">
-      <div className="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:px-8">
-        <div className="grid gap-10 md:grid-cols-4">
-          <div className="md:col-span-2">
-            <p className="font-display text-lg font-bold tracking-tight text-slate-900">
-              Campus Lost &amp; Found
-            </p>
-            <p className="mt-2 max-w-md text-sm leading-relaxed text-slate-600">
-              Centralized campus property recovery desk for students, faculty, and staff. Report lost belongings, log found items, verify ownership claims, and coordinate safe handovers across all university buildings.
-            </p>
-            <p className="mt-4 text-xs text-slate-500">
-              Student Affairs &amp; Campus Security Desk · Mon–Sat, 8:30 AM – 6:30 PM · Main Administration Block, Ground Floor
+    <footer className="mt-16 border-t border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-950">
+      <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
+        <div className="flex flex-col gap-6 md:flex-row md:items-center md:justify-between">
+          <div>
+            <div className="flex items-center gap-2">
+              <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-gradient-to-br from-[#4F46E5] to-[#7C3AED] text-white">
+                <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+              </div>
+              <span className="text-sm font-bold tracking-tight text-[#0F172A] dark:text-white">
+                {APP_NAME}
+              </span>
+            </div>
+            <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">
+              {APP_TAGLINE} · Academic Demonstration for {CAMPUS_NAME}
             </p>
           </div>
 
-          <div>
-            <h2 className="text-sm font-semibold text-slate-900">Browse &amp; Report</h2>
-            <ul className="mt-3 space-y-2 text-sm text-slate-600">
-              <li>
-                <Link to="/lost" className="hover:text-slate-900 transition-colors">
-                  Lost Items Directory
-                </Link>
-              </li>
-              <li>
-                <Link to="/found" className="hover:text-slate-900 transition-colors">
-                  Found Items Directory
-                </Link>
-              </li>
-              <li>
-                <Link to="/report/lost" className="hover:text-slate-900 transition-colors">
-                  Report a Lost Item
-                </Link>
-              </li>
-              <li>
-                <Link to="/report/found" className="hover:text-slate-900 transition-colors">
-                  Report a Found Item
-                </Link>
-              </li>
-            </ul>
-          </div>
-
-          <div>
-            <h2 className="text-sm font-semibold text-slate-900">Platform</h2>
-            <ul className="mt-3 space-y-2 text-sm text-slate-600">
-              <li>
-                <Link to="/dashboard" className="hover:text-slate-900 transition-colors">
-                  User Dashboard
-                </Link>
-              </li>
-              <li>
-                <Link to="/demo-guide" className="hover:text-slate-900 transition-colors">
-                  Evaluation Demo Guide
-                </Link>
-              </li>
-              <li>
-                <Link to="/login" className="hover:text-slate-900 transition-colors">
-                  Sign In / Demo Accounts
-                </Link>
-              </li>
-              <li>
-                <Link to="/register" className="hover:text-slate-900 transition-colors">
-                  Create Campus Account
-                </Link>
-              </li>
-            </ul>
-          </div>
+          <nav aria-label="Footer navigation" className="flex flex-wrap items-center gap-5 text-xs font-medium text-slate-600 dark:text-slate-400">
+            <Link to="/explore" className="hover:text-[#4F46E5] dark:hover:text-indigo-400">
+              Explore Items
+            </Link>
+            <Link to="/matches" className="hover:text-[#4F46E5] dark:hover:text-indigo-400">
+              AI Matches
+            </Link>
+            <Link to="/report-lost" className="hover:text-[#4F46E5] dark:hover:text-indigo-400">
+              Report Lost
+            </Link>
+            <Link to="/report-found" className="hover:text-[#4F46E5] dark:hover:text-indigo-400">
+              Report Found
+            </Link>
+            <Link to="/activity" className="hover:text-[#4F46E5] dark:hover:text-indigo-400">
+              My Activity
+            </Link>
+          </nav>
         </div>
 
-        <div className="mt-10 flex flex-col items-start justify-between gap-4 border-t border-slate-200 pt-6 text-xs text-slate-500 sm:flex-row sm:items-center">
-          <p>&copy; {new Date().getFullYear()} Campus Lost &amp; Found System. Built for University Operations.</p>
-          <p>Always verify ownership with a valid College ID during item pickup.</p>
+        <div className="mt-6 border-t border-slate-100 dark:border-slate-800/80 pt-4 text-[11px] text-slate-500 dark:text-slate-500 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+          <span>
+            Demo data and uploaded photographs are stored locally in your browser via IndexedDB.
+          </span>
+          <span>Fictional student profiles &amp; sample reports for classroom demonstration.</span>
         </div>
       </div>
     </footer>

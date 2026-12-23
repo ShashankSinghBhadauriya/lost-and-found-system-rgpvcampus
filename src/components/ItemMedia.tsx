@@ -1,85 +1,79 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Backpack,
   BookOpen,
-  FileText,
+  Droplets,
   KeyRound,
-  Laptop,
   Package,
-  PenTool,
   Shirt,
-  Trophy,
+  Smartphone,
+  Wallet,
   Watch,
 } from 'lucide-react';
 import type { ItemCategory } from '../lib/constants';
 
 interface ItemMediaProps {
-  imageUrl: string | null | undefined;
-  title: string;
+  src?: string | null;
+  blob?: Blob | null;
+  alt: string;
   category: ItemCategory | string;
-  color?: string;
   className?: string;
 }
 
-function getCategoryIcon(category: string) {
-  switch (category) {
-    case 'Electronics':
-      return Laptop;
-    case 'Documents':
-      return FileText;
-    case 'Accessories':
-      return Watch;
-    case 'Clothing':
-      return Shirt;
-    case 'Books':
-      return BookOpen;
-    case 'Stationery':
-      return PenTool;
-    case 'Keys':
-      return KeyRound;
-    case 'Bags':
-      return Backpack;
-    case 'Sports':
-      return Trophy;
-    default:
-      return Package;
-  }
-}
+const CATEGORY_ICON_MAP = {
+  Electronics: Smartphone,
+  Bags: Backpack,
+  'Wallets & IDs': Wallet,
+  Keys: KeyRound,
+  Bottles: Droplets,
+  'Books & Stationery': BookOpen,
+  'Clothing & Footwear': Shirt,
+  Accessories: Watch,
+  Other: Package,
+} as const;
 
-export function ItemMedia({
-  imageUrl,
-  title,
-  category,
-  color,
-  className = 'aspect-[4/3]',
-}: ItemMediaProps) {
+export function ItemMedia({ src, blob, alt, category, className = '' }: ItemMediaProps) {
+  const [blobUrl, setBlobUrl] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
-  const Icon = getCategoryIcon(category);
 
-  if (imageUrl && !failed) {
+  useEffect(() => {
+    if (!blob) {
+      setBlobUrl(null);
+      return;
+    }
+    const url = URL.createObjectURL(blob);
+    setBlobUrl(url);
+    setFailed(false);
+    return () => {
+      URL.revokeObjectURL(url);
+    };
+  }, [blob]);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [src]);
+
+  const resolvedSrc = blobUrl || src || null;
+
+  if (resolvedSrc && !failed) {
     return (
-      <div className={`relative overflow-hidden bg-slate-100 ${className}`}>
-        <img
-          src={imageUrl}
-          alt={title}
-          referrerPolicy="no-referrer"
-          loading="lazy"
-          onError={() => setFailed(true)}
-          className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
-        />
-      </div>
+      <img
+        src={resolvedSrc}
+        alt={alt}
+        referrerPolicy="no-referrer"
+        onError={() => setFailed(true)}
+        className={`h-full w-full object-cover ${className}`}
+      />
     );
   }
 
+  const Icon = CATEGORY_ICON_MAP[category as keyof typeof CATEGORY_ICON_MAP] || Package;
   return (
     <div
-      className={`relative flex flex-col items-center justify-center overflow-hidden bg-slate-100 px-6 text-center ${className}`}
+      className={`flex h-full w-full flex-col items-center justify-center gap-2 bg-gradient-to-br from-[#EDE9FE] via-slate-50 to-indigo-50 dark:from-slate-800 dark:via-slate-900 dark:to-indigo-950/60 text-[#4F46E5] dark:text-indigo-300 ${className}`}
     >
-      <div className="flex h-12 w-12 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-500">
-        <Icon className="h-6 w-6" aria-hidden="true" />
-      </div>
-      <p className="mt-3 text-xs font-medium text-slate-600">{category}</p>
-      {color && <p className="mt-0.5 text-xs text-slate-400">{color}</p>}
+      <Icon className="h-9 w-9 opacity-80" aria-hidden="true" />
+      <span className="text-xs font-medium text-slate-500 dark:text-slate-400">{category}</span>
     </div>
   );
 }

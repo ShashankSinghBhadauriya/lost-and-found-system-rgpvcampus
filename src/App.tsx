@@ -1,21 +1,16 @@
 import React from 'react';
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
-import { AuthProvider } from './context/AuthContext';
+import { AppProvider, useApp } from './context/AppContext';
 import { ToastProvider } from './context/ToastContext';
 import { Navbar } from './components/Navbar';
 import { Footer } from './components/Footer';
-import { ProtectedRoute } from './components/ProtectedRoute';
 import { HomePage } from './pages/HomePage';
-import { ItemsBrowsePage } from './pages/ItemsBrowsePage';
-import { ItemDetailPage } from './pages/ItemDetailPage';
-import { ReportItemPage } from './pages/ReportItemPage';
+import { ReportLostPage } from './pages/ReportLostPage';
+import { ReportFoundPage } from './pages/ReportFoundPage';
+import { ExplorePage } from './pages/ExplorePage';
+import { MatchesPage } from './pages/MatchesPage';
+import { ActivityPage } from './pages/ActivityPage';
 import { LoginPage } from './pages/LoginPage';
-import { RegisterPage } from './pages/RegisterPage';
-import { DashboardPage } from './pages/DashboardPage';
-import { AdminDashboardPage } from './pages/AdminDashboardPage';
-import { NotificationsPage } from './pages/NotificationsPage';
-import { ProfilePage } from './pages/ProfilePage';
-import { DemoGuidePage } from './pages/DemoGuidePage';
 import { NotFoundPage } from './pages/NotFoundPage';
 
 class ErrorBoundary extends React.Component<
@@ -27,26 +22,30 @@ class ErrorBoundary extends React.Component<
     this.state = { hasError: false };
   }
 
-  static getDerivedStateFromError() {
+  static getDerivedStateFromError(): { hasError: boolean } {
     return { hasError: true };
+  }
+
+  componentDidCatch(error: Error) {
+    console.error('Application error:', error);
   }
 
   render() {
     if (this.state.hasError) {
       return (
-        <div className="mx-auto max-w-lg px-4 py-24 text-center">
-          <h1 className="font-display text-2xl font-bold text-slate-900">
+        <div className="flex min-h-screen flex-col items-center justify-center bg-[#F8FAFC] dark:bg-slate-950 px-4 text-center">
+          <h1 className="text-xl font-bold text-[#0F172A] dark:text-white">
             Something went wrong
           </h1>
-          <p className="mt-2 text-sm text-slate-600">
-            An unexpected display error occurred. Reload the page to continue.
+          <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">
+            Please reload the page to restore CampusFind AI.
           </p>
           <button
             type="button"
             onClick={() => window.location.reload()}
-            className="mt-5 rounded-lg bg-blue-800 px-5 py-2.5 text-sm font-semibold text-white hover:bg-blue-900"
+            className="mt-5 rounded-xl bg-[#4F46E5] px-5 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700"
           >
-            Reload Application
+            Reload App
           </button>
         </div>
       );
@@ -55,87 +54,48 @@ class ErrorBoundary extends React.Component<
   }
 }
 
+function AppShell() {
+  const { ready, authReady } = useApp();
+
+  if (!ready || !authReady) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center bg-[#F8FAFC] dark:bg-slate-950 px-4 text-center">
+        <div className="h-10 w-10 animate-spin rounded-full border-3 border-indigo-200 border-t-[#4F46E5]" />
+        <p className="mt-4 text-sm font-semibold text-[#0F172A] dark:text-white">
+          Loading CampusFind AI workspace…
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex min-h-screen flex-col bg-[#F8FAFC] dark:bg-slate-950 text-[#0F172A] dark:text-slate-100">
+      <Navbar />
+      <main className="flex-1">
+        <Routes>
+          <Route path="/" element={<HomePage />} />
+          <Route path="/login" element={<LoginPage />} />
+          <Route path="/explore" element={<ExplorePage />} />
+          <Route path="/matches" element={<MatchesPage />} />
+          <Route path="/report-lost" element={<ReportLostPage />} />
+          <Route path="/report-found" element={<ReportFoundPage />} />
+          <Route path="/activity" element={<ActivityPage />} />
+          <Route path="*" element={<NotFoundPage />} />
+        </Routes>
+      </main>
+      <Footer />
+    </div>
+  );
+}
+
 export default function App() {
   return (
     <ErrorBoundary>
       <BrowserRouter>
         <ToastProvider>
-          <AuthProvider>
-            <div className="flex min-h-screen flex-col bg-slate-50 text-slate-900">
-              <Navbar />
-              <div className="flex-1">
-                <Routes>
-                  <Route path="/" element={<HomePage />} />
-                  <Route path="/lost" element={<ItemsBrowsePage type="LOST" />} />
-                  <Route path="/found" element={<ItemsBrowsePage type="FOUND" />} />
-                  <Route path="/items/:id" element={<ItemDetailPage />} />
-                  <Route path="/login" element={<LoginPage />} />
-                  <Route path="/register" element={<RegisterPage />} />
-                  <Route path="/demo-guide" element={<DemoGuidePage />} />
-
-                  <Route
-                    path="/report/lost"
-                    element={
-                      <ProtectedRoute>
-                        <ReportItemPage mode="create" type="LOST" />
-                      </ProtectedRoute>
-                    }
-                  />
-                  <Route
-                    path="/report/found"
-                    element={
-                      <ProtectedRoute>
-                        <ReportItemPage mode="create" type="FOUND" />
-                      </ProtectedRoute>
-                    }
-                  />
-                  <Route
-                    path="/items/:id/edit"
-                    element={
-                      <ProtectedRoute>
-                        <ReportItemPage mode="edit" />
-                      </ProtectedRoute>
-                    }
-                  />
-                  <Route
-                    path="/dashboard"
-                    element={
-                      <ProtectedRoute>
-                        <DashboardPage />
-                      </ProtectedRoute>
-                    }
-                  />
-                  <Route
-                    path="/notifications"
-                    element={
-                      <ProtectedRoute>
-                        <NotificationsPage />
-                      </ProtectedRoute>
-                    }
-                  />
-                  <Route
-                    path="/profile"
-                    element={
-                      <ProtectedRoute>
-                        <ProfilePage />
-                      </ProtectedRoute>
-                    }
-                  />
-                  <Route
-                    path="/admin"
-                    element={
-                      <ProtectedRoute requireAdmin>
-                        <AdminDashboardPage />
-                      </ProtectedRoute>
-                    }
-                  />
-
-                  <Route path="*" element={<NotFoundPage />} />
-                </Routes>
-              </div>
-              <Footer />
-            </div>
-          </AuthProvider>
+          <AppProvider>
+            <AppShell />
+          </AppProvider>
         </ToastProvider>
       </BrowserRouter>
     </ErrorBoundary>
